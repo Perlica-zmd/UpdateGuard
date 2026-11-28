@@ -24,7 +24,7 @@ namespace LiquidWU
         private string pendingConfirm = "";
 
         private float S = 1f;
-        private Font fTitle, fHero, fSub, fSmall, fBody, fMono;
+        private Font fTitle, fHero, fSub, fSmall, fBody, fMono, fBtn;
         private int pad, titleH, heroY, heroH, btnY, btnH, svcY, svcH, logY, logH;
         private int btnW1, btnW2, btnW3;
         private bool hoverClose, hoverMin;
@@ -43,6 +43,7 @@ namespace LiquidWU
 
         public MainForm(string autoAction)
         {
+            Theme.Detect();
             Text = "更新守卫";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -52,7 +53,8 @@ namespace LiquidWU
 
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) S = g.DpiX / 96f;
             if (S < 1f) S = 1f;
-            ClientSize = new Size((int)(460 * S), (int)(680 * S));
+            // 先给一个近似高度, DoLayout + ResizeForDetails 会按卡片内容收紧到实际需要的高度。
+            ClientSize = new Size((int)(480 * S), (int)(620 * S));
 
             admin = WuCore.IsAdmin();
 
@@ -105,6 +107,7 @@ namespace LiquidWU
             };
 
             DoLayout();
+            ResizeForDetails();
 
             MouseDown += OnFormMouseDown;
             MouseMove += OnFormMouseMove;
@@ -129,48 +132,111 @@ namespace LiquidWU
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Native.EnableRoundedCorners(Handle);
+            Native.EnableRoundedCorners(Handle, Theme.Dark);
+        }
+
+        /// <summary>系统切换浅色/深色(或高对比度)时立即跟随, 不需要重启。</summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x001A || m.Msg == 0x0318)   // WM_SETTINGCHANGE / WM_THEMECHANGED
+            {
+                if (Theme.Detect())
+                {
+                    Native.EnableRoundedCorners(Handle, Theme.Dark);
+                    foreach (Control c in Controls) c.Invalidate();
+                    Invalidate();
+                }
+            }
         }
 
         // ------------------------------------------------------------ 布局
         private void DoLayout()
         {
             if (btnDisable == null) return;
-            pad = (int)(20 * S);
-            titleH = (int)(48 * S);
+            pad = (int)(22 * S);
+            titleH = (int)(52 * S);
 
             int w = ClientSize.Width - pad * 2;
-            heroY = titleH + (int)(6 * S);
-            heroH = (int)(106 * S);
-            btnY = heroY + heroH + (int)(16 * S);
-            btnH = (int)(40 * S);
-            svcY = btnY + btnH + (int)(16 * S);
-            svcH = (int)(176 * S);
-            logY = svcY + svcH + (int)(16 * S);
-            logH = ClientSize.Height - pad - logY;
-            if (logH < (int)(80 * S)) logH = (int)(80 * S);
+            heroY = titleH + (int)(8 * S);
+            heroH = (int)(112 * S);
+            btnY = heroY + heroH + (int)(14 * S);
+            btnH = (int)(42 * S);
+            svcY = btnY + btnH + (int)(14 * S);
 
-            int gap = (int)(10 * S);
-            btnW1 = (int)(w * 0.40f);
-            btnW2 = (int)(w * 0.40f);
+            int rows = WuCore.SvcCore.Length;
+            if (rows < 1) rows = 1;
+            svcH = (int)((14 + 32 + rows * 28 + 12) * S);
+
+            logY = svcY + svcH + (int)(14 * S);
+            logH = ClientSize.Height - pad - logY;
+            if (logH < (int)(140 * S)) logH = (int)(140 * S);
+
+            int gap = (int)(12 * S);
+            btnW1 = (int)(w * 0.37f);
+            btnW2 = (int)(w * 0.37f);
             btnW3 = w - btnW1 - btnW2 - gap * 2;
 
             btnDisable.Bounds = new Rectangle(pad, btnY, btnW1, btnH);
             btnRestore.Bounds = new Rectangle(pad + btnW1 + gap, btnY, btnW2, btnH);
             btnRefresh.Bounds = new Rectangle(pad + btnW1 + btnW2 + gap * 2, btnY, btnW3, btnH);
 
-            int cw = (int)(42 * S), ch = (int)(32 * S);
+            int cw = (int)(44 * S), ch = (int)(34 * S);
             capClose = new Rectangle(ClientSize.Width - pad - cw + (int)(6 * S), (titleH - ch) / 2, cw, ch);
             capMin = new Rectangle(capClose.X - cw, capClose.Y, cw, ch);
 
-            if (fTitle != null) { fTitle.Dispose(); fHero.Dispose(); fSub.Dispose(); fSmall.Dispose(); fBody.Dispose(); fMono.Dispose(); }
+            if (fTitle != null)
+            {
+                fTitle.Dispose(); fHero.Dispose(); fSub.Dispose(); fSmall.Dispose();
+                fBody.Dispose(); fMono.Dispose(); fBtn.Dispose();
+            }
+            // 字号用磅值、但不要再乘 S: GDI+ 会按 DPI 自动放大, 与按 S 缩放的像素布局
+            // 天然同比例。若再乘一次 S, 125% / 150% 缩放下文字会明显偏大。
             FontFamily fam = Theme.Family();
-            fTitle = new Font(fam, 10f * S, FontStyle.Regular);
-            fHero = new Font(fam, 17f * S, FontStyle.Bold);
-            fSub = new Font(fam, 10f * S, FontStyle.Regular);
-            fSmall = new Font(fam, 8.6f * S, FontStyle.Regular);
-            fBody = new Font(fam, 10.5f * S, FontStyle.Bold);
-            fMono = new Font("Consolas", 8.8f * S, FontStyle.Regular);
+            fTitle = new Font(fam, 10.5f, FontStyle.Bold);    // 窗口标题
+            fHero = new Font(fam, 18f, FontStyle.Bold);       // 主状态大字
+            fSub = new Font(fam, 10.5f, FontStyle.Regular);   // 正文 / 服务行
+            fSmall = new Font(fam, 9.4f, FontStyle.Regular);  // 次要信息 / 徽标
+            fBody = new Font(fam, 11.25f, FontStyle.Bold);    // 卡片标题
+            fMono = new Font("Consolas", 9.4f, FontStyle.Regular);
+            fBtn = new Font(fam, 10.5f, FontStyle.Regular);
+            btnDisable.Font = fBtn;
+            btnRestore.Font = fBtn;
+            btnRefresh.Font = fBtn;
+        }
+
+        /// <summary>
+        /// 详情展开 / 收起时调整窗口高度: 收起时不留大片空白, 展开时围绕中心向下生长,
+        /// 超过屏幕工作区时以屏幕为准(日志区域自行截断)。
+        /// </summary>
+        private void ResizeForDetails()
+        {
+            if (btnDisable == null) return;
+            if (WindowState != FormWindowState.Normal) return;
+
+            int targetLogH = (int)((logVisible ? 300 : 172) * S);
+            int desired = logY + targetLogH + pad;
+
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            int maxH = wa.Height - (int)(16 * S);
+            if (desired > maxH) desired = maxH;
+            if (desired < logY + pad) desired = logY + pad;
+
+            if (desired == ClientSize.Height) { Invalidate(); return; }
+
+            int delta = desired - ClientSize.Height;
+            ClientSize = new Size(ClientSize.Width, desired);
+            if (Visible)
+            {
+                int newTop = Top - delta / 2;
+                if (newTop < wa.Top + (int)(8 * S)) newTop = wa.Top + (int)(8 * S);
+                if (newTop + desired > wa.Bottom - (int)(8 * S))
+                    newTop = wa.Bottom - (int)(8 * S) - desired;
+                if (newTop < wa.Top) newTop = wa.Top;
+                Top = newTop;
+            }
+            DoLayout();
+            Invalidate();
         }
 
         protected override void OnResize(EventArgs e)
@@ -237,12 +303,14 @@ namespace LiquidWU
 
         private void DrawTitleBar(Graphics g)
         {
-            float ic = 22 * S;
+            float ic = 24 * S;
             float x = pad + 2 * S;
             float y = (titleH - ic) / 2f;
             DrawAppIcon(g, new RectangleF(x, y, ic, ic));
 
-            g.DrawString("更新守卫", fTitle, new SolidBrush(Theme.Text), x + ic + 10 * S, y + 3 * S);
+            SizeF ts = g.MeasureString("更新守卫", fTitle);
+            g.DrawString("更新守卫", fTitle, new SolidBrush(Theme.Text),
+                x + ic + 12 * S, (titleH - ts.Height) / 2f);
 
             DrawCaptionButton(g, capMin, false, hoverMin);
             DrawCaptionButton(g, capClose, true, hoverClose);
@@ -253,12 +321,12 @@ namespace LiquidWU
             if (hover)
             {
                 using (GraphicsPath p = Theme.Rounded(r, 4f))
-                using (SolidBrush b = new SolidBrush(isClose ? Theme.Danger : Color.FromArgb(240, 240, 240)))
+                using (SolidBrush b = new SolidBrush(isClose ? Theme.Danger : Theme.CaptionHover))
                     g.FillPath(b, p);
             }
             Color fore = (isClose && hover) ? Color.White : Theme.Text;
             float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
-            float k = 5f * S;
+            float k = 5.5f * S;
             using (Pen pen = new Pen(fore, 1.4f))
             {
                 if (isClose)
@@ -277,110 +345,133 @@ namespace LiquidWU
             bool allOff = svcs.Count > 0 && dis == svcs.Count;
 
             Rectangle card = new Rectangle(pad, heroY, ClientSize.Width - pad * 2, heroH);
-            Theme.Card(g, card, 8f, true);
+            Theme.Card(g, card, 10f, true);
 
             float x = card.X + 20 * S;
-            float y = card.Y + 18 * S;
+            float y = card.Y + 17 * S;
             Color stateColor = allOff ? Theme.Success : Theme.Warning;
 
-            Theme.Dot(g, x + 5 * S, y + 12 * S, 5 * S, stateColor);
-            g.DrawString(allOff ? "更新已锁死" : "更新未完全禁用", fHero,
-                new SolidBrush(Theme.Text), x + 18 * S, y - 2 * S);
+            string headline = allOff ? "更新已锁死" : "更新未完全禁用";
+            SizeF headSize = g.MeasureString(headline, fHero);
+            Theme.Dot(g, x + 5 * S, y + headSize.Height / 2f - 3 * S, 5 * S, stateColor);
+            g.DrawString(headline, fHero, new SolidBrush(Theme.Text), x + 18 * S, y - 3 * S);
 
             string txt = allOff ? "已禁用" : (svcs.Count == 0 ? "检测中" : "部分启用");
             SizeF sz = g.MeasureString(txt, fSmall);
-            int pw = (int)sz.Width + (int)(26 * S), ph = (int)(24 * S);
-            Rectangle pill = new Rectangle(card.Right - pw - (int)(18 * S), (int)(y + 2 * S), pw, ph);
+            int pw = (int)sz.Width + (int)(28 * S), ph = (int)(26 * S);
+            Rectangle pill = new Rectangle(card.Right - pw - (int)(18 * S),
+                (int)(y + (headSize.Height - ph) / 2f - 1 * S), pw, ph);
             using (GraphicsPath p = Theme.Rounded(pill, ph / 2f))
             {
-                using (SolidBrush b = new SolidBrush(allOff ? Color.FromArgb(232, 245, 233) : Color.FromArgb(255, 246, 229)))
+                using (SolidBrush b = new SolidBrush(allOff ? Theme.SuccessPillBg : Theme.WarningPillBg))
                     g.FillPath(b, p);
-                using (Pen pen = new Pen(allOff ? Color.FromArgb(190, 225, 195) : Color.FromArgb(240, 220, 180), 1f))
+                using (Pen pen = new Pen(allOff ? Theme.SuccessPillBorder : Theme.WarningPillBorder, 1f))
                     g.DrawPath(pen, p);
             }
-            Theme.Dot(g, pill.X + 12 * S, pill.Y + ph / 2f, 3.5f * S, stateColor);
+            Theme.Dot(g, pill.X + 13 * S, pill.Y + ph / 2f, 3.6f * S, stateColor);
             g.DrawString(txt, fSmall, new SolidBrush(allOff ? Theme.Success : Theme.Warning),
-                pill.X + 21 * S, pill.Y + (ph - sz.Height) / 2f);
+                pill.X + 22 * S, pill.Y + (ph - sz.Height) / 2f);
 
-            g.DrawString(heroSub, fSub, new SolidBrush(Theme.TextSecond), x + 18 * S, y + 34 * S);
+            g.DrawString(heroSub, fSub, new SolidBrush(Theme.TextSecond), x + 18 * S, y + 36 * S);
             g.DrawString(admin ? "管理员权限已获得" : "需要管理员权限才能执行操作", fSmall,
-                new SolidBrush(admin ? Theme.TextThird : Theme.Warning), x + 18 * S, y + 58 * S);
+                new SolidBrush(admin ? Theme.TextThird : Theme.Warning), x + 18 * S, y + 60 * S);
         }
 
         private void DrawServices(Graphics g)
         {
             Rectangle card = new Rectangle(pad, svcY, ClientSize.Width - pad * 2, svcH);
-            Theme.Card(g, card, 8f, true);
+            Theme.Card(g, card, 10f, true);
 
             float x = card.X + 20 * S;
-            float y = card.Y + 16 * S;
+            float y = card.Y + 15 * S;
             g.DrawString("更新相关服务", fBody, new SolidBrush(Theme.Text), x, y);
 
             string pol = policyOn ? "组策略 NoAutoUpdate = 1" : "组策略未生效";
             SizeF sz = g.MeasureString(pol, fSmall);
             g.DrawString(pol, fSmall, new SolidBrush(policyOn ? Theme.Success : Theme.Warning),
-                card.Right - sz.Width - 20 * S, y + 4 * S);
+                card.Right - sz.Width - 20 * S, y + 2 * S);
 
-            float ry = y + 30 * S;
-            float rowH = 25 * S;
-            Theme.HLine(g, card.X + 16, card.Right - 16, (int)(ry - 3 * S), Theme.Divider);
+            float ry = y + 32 * S;
+            float rowH = 28 * S;
+            Theme.HLine(g, card.X + 16, card.Right - 16, (int)(ry - 4 * S), Theme.Divider);
 
             for (int i = 0; i < svcs.Count; i++)
             {
                 SvcInfo s = svcs[i];
                 Color dot = s.IsDisabled ? Theme.Success : Theme.Warning;
-                Theme.Dot(g, x + 4 * S, ry + 9 * S, 3.6f * S, dot);
-                g.DrawString(s.Name, fSub, new SolidBrush(Theme.Text), x + 15 * S, ry + 1 * S);
+                Theme.Dot(g, x + 4 * S, ry + 10 * S, 3.6f * S, dot);
+                g.DrawString(s.Name, fSub, new SolidBrush(Theme.Text), x + 16 * S, ry + 2 * S);
                 string right = s.StartText + (s.Running ? " · 运行中" : " · 已停止");
                 SizeF rs = g.MeasureString(right, fSub);
                 g.DrawString(right, fSub, new SolidBrush(s.IsDisabled ? Theme.TextSecond : Theme.Warning),
-                    card.Right - rs.Width - 20 * S, ry + 1 * S);
+                    card.Right - rs.Width - 20 * S, ry + 2 * S);
                 ry += rowH;
                 if (i < svcs.Count - 1)
-                    Theme.HLine(g, card.X + 16, card.Right - 16, (int)(ry - 4 * S), Theme.Divider);
+                    Theme.HLine(g, card.X + 16, card.Right - 16, (int)(ry - 5 * S), Theme.Divider);
             }
         }
 
         private void DrawProgress(Graphics g)
         {
             Rectangle card = new Rectangle(pad, logY, ClientSize.Width - pad * 2, logH);
-            Theme.Card(g, card, 8f, true);
+            Theme.Card(g, card, 10f, true);
 
             float x = card.X + 20 * S;
-            float y = card.Y + 16 * S;
+            float y = card.Y + 15 * S;
 
             // 标题 + 右侧状态
             g.DrawString("执行状态", fBody, new SolidBrush(Theme.Text), x, y);
             string state;
             Color stateColor;
-            if (busy) { state = "执行中"; stateColor = Theme.Accent; }
-            else if (hasError) { state = "有问题"; stateColor = Theme.Danger; }
+            if (busy) { state = "执行中"; stateColor = Theme.Link; }
+            else if (hasError) { state = "有问题"; stateColor = Theme.DangerText; }
             else if (progressValue >= 100) { state = "完成"; stateColor = Theme.Success; }
             else { state = "就绪"; stateColor = Theme.TextThird; }
             SizeF ss = g.MeasureString(state, fSmall);
             g.DrawString(state, fSmall, new SolidBrush(stateColor),
-                card.Right - ss.Width - 20 * S, y + 3 * S);
+                card.Right - ss.Width - 20 * S, y + 2 * S);
+
+            // 卡片内容区: 左右各留 20S, 所有元素都约束在这个范围内
+            int contentRight = card.Right - (int)(20 * S);
+            int contentW = contentRight - (int)x;
 
             // 阶段说明
-            g.DrawString(progressStage, fSub, new SolidBrush(Theme.TextSecond), x, y + 26 * S);
+            using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+            {
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                g.DrawString(progressStage, fSub, new SolidBrush(Theme.TextSecond),
+                    new RectangleF(x, y + 28 * S, Math.Max(1, contentW), 22 * S), sf);
+            }
 
-            // 进度条
-            int by = (int)(y + 52 * S);
-            int bh = (int)(10 * S);
-            Rectangle track = new Rectangle((int)x, by, card.Width - (int)(46 * S), bh);
-            using (GraphicsPath p = Theme.Rounded(track, bh / 2f))
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(236, 236, 236)))
-                g.FillPath(b, p);
-
+            // 进度条 + 右侧百分比: 先量出百分比文字宽度, 再决定轨道宽度,
+            // 这样文字始终停在卡片内边距线上, 不会越过卡片边界。
             double shown = progressShown;
             if (shown > 100) shown = 100;
             if (shown < 0) shown = 0;
+            string pct = ((int)(shown + 0.5)) + "%";
+            SizeF pctSize = g.MeasureString(pct, fSmall);
+            // 按 "100%" 预留固定宽度, 避免数字变化时进度条长度跳动
+            int pctW = (int)Math.Ceiling(g.MeasureString("100%", fSmall).Width);
+
+            int by = (int)(y + 54 * S);
+            int bh = (int)(10 * S);
+            int pctGap = (int)(10 * S);
+            int trackW = contentW - pctGap - pctW;
+            int minTrackW = (int)(60 * S);
+            if (trackW < minTrackW) trackW = minTrackW;
+
+            Rectangle track = new Rectangle((int)x, by, trackW, bh);
+            using (GraphicsPath p = Theme.Rounded(track, bh / 2f))
+            using (SolidBrush b = new SolidBrush(Theme.TrackBg))
+                g.FillPath(b, p);
+
             if (shown > 0.5)
             {
                 int fw = (int)(track.Width * shown / 100.0);
                 if (fw < bh) fw = bh;
+                if (fw > track.Width) fw = track.Width;
                 Rectangle fill = new Rectangle(track.X, track.Y, fw, bh);
-                Color cTop = hasError ? Color.FromArgb(255, 226, 104, 96) : Theme.AccentHover;
+                Color cTop = hasError ? Theme.DangerBarTop : Theme.AccentHover;
                 Color cBot = hasError ? Theme.Danger : Theme.Accent;
                 using (GraphicsPath p = Theme.Rounded(fill, bh / 2f))
                 {
@@ -394,8 +485,8 @@ namespace LiquidWU
                         g.FillPath(hb, hp);
                 }
             }
-            g.DrawString(((int)(shown + 0.5)) + "%", fSmall, new SolidBrush(Theme.TextSecond),
-                track.Right + 10 * S, by - 3 * S);
+            g.DrawString(pct, fSmall, new SolidBrush(Theme.TextSecond),
+                contentRight - pctSize.Width, by + (bh - pctSize.Height) / 2f);
 
             // 分隔线
             int dy = by + bh + (int)(14 * S);
@@ -406,26 +497,31 @@ namespace LiquidWU
 
             if (logVisible && areaBottom - areaTop > (int)(18 * S))
             {
-                float lineH = 15.5f * S;
+                float lineH = 17f * S;
                 int maxLines = (int)((areaBottom - areaTop) / lineH);
                 if (maxLines < 1) maxLines = 1;
                 int start = logs.Count - maxLines;
                 if (start < 0) start = 0;
                 float ly = areaTop;
-                for (int i = start; i < logs.Count; i++)
+                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
                 {
-                    string[] item = logs[i];
-                    int lv = int.Parse(item[1]);
-                    Color c = Theme.TextSecond;
-                    if (lv == 1) c = Theme.Success;
-                    else if (lv == 2) c = Theme.Warning;
-                    else if (lv == 3) c = Theme.Danger;
-                    string mark = "· ";
-                    if (lv == 1) mark = "✓ ";
-                    else if (lv == 2) mark = "! ";
-                    else if (lv == 3) mark = "✕ ";
-                    g.DrawString(mark + item[0], fMono, new SolidBrush(c), x, ly);
-                    ly += lineH;
+                    sf.Trimming = StringTrimming.EllipsisCharacter;
+                    for (int i = start; i < logs.Count; i++)
+                    {
+                        string[] item = logs[i];
+                        int lv = int.Parse(item[1]);
+                        Color c = Theme.TextSecond;
+                        if (lv == 1) c = Theme.Success;
+                        else if (lv == 2) c = Theme.Warning;
+                        else if (lv == 3) c = Theme.DangerText;
+                        string mark = "· ";
+                        if (lv == 1) mark = "✓ ";
+                        else if (lv == 2) mark = "! ";
+                        else if (lv == 3) mark = "✕ ";
+                        g.DrawString(mark + item[0], fMono, new SolidBrush(c),
+                            new RectangleF(x, ly, Math.Max(1, contentW), lineH), sf);
+                        ly += lineH;
+                    }
                 }
             }
             else
@@ -436,8 +532,14 @@ namespace LiquidWU
                 else hint = "";
                 if (hint != "")
                 {
-                    g.DrawString(hint, fSub,
-                        new SolidBrush(hasError ? Theme.Danger : Theme.TextSecond), x, areaTop + 2 * S);
+                    using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+                    {
+                        sf.Trimming = StringTrimming.EllipsisCharacter;
+                        g.DrawString(hint, fSub,
+                            new SolidBrush(hasError ? Theme.DangerText : Theme.TextSecond),
+                            new RectangleF(x, areaTop + 2 * S, Math.Max(1, contentW),
+                                           Math.Max(1, areaBottom - areaTop - 2 * S)), sf);
+                    }
                 }
             }
 
@@ -445,11 +547,11 @@ namespace LiquidWU
             string link = logVisible ? "收起详情" : "查看详情";
             SizeF ls = g.MeasureString(link, fSmall);
             linkRect = new Rectangle(card.Right - (int)ls.Width - (int)(26 * S),
-                                     card.Bottom - (int)(30 * S),
-                                     (int)ls.Width + (int)(14 * S), (int)(20 * S));
+                                     card.Bottom - (int)(32 * S),
+                                     (int)ls.Width + (int)(14 * S), (int)(22 * S));
             g.DrawString(link, fSmall,
-                new SolidBrush(hoverLink ? Theme.AccentHover : Theme.Accent),
-                linkRect.X + 6 * S, linkRect.Y + 1 * S);
+                new SolidBrush(hoverLink ? Theme.LinkHover : Theme.Link),
+                linkRect.X + 6 * S, linkRect.Y + 2 * S);
         }
 
         // ------------------------------------------------------------ 交互
@@ -466,7 +568,7 @@ namespace LiquidWU
             if (linkRect.Contains(e.X, e.Y))
             {
                 logVisible = !logVisible;
-                Invalidate();
+                ResizeForDetails();
             }
         }
 
@@ -524,6 +626,7 @@ namespace LiquidWU
             progressStage = "正在启动…";
             progressResult = "";
             logVisible = false;
+            ResizeForDetails();
             btnDisable.Enabled2 = false;
             btnRestore.Enabled2 = false;
             btnRefresh.Enabled2 = false;
@@ -571,6 +674,7 @@ namespace LiquidWU
                         progressStage = failed ? "已完成 (有警告)" : "已完成";
                         progressResult = result;
                         if (failed) logVisible = true;
+                        ResizeForDetails();
                         btnDisable.Enabled2 = true;
                         btnRestore.Enabled2 = true;
                         btnRefresh.Enabled2 = true;

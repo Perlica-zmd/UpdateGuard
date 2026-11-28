@@ -36,13 +36,13 @@ namespace LiquidWU
         public const int DWMWA_BORDER_COLOR = 34;
         public const int DWMWCP_ROUND = 2;
 
-        public static void EnableRoundedCorners(IntPtr hwnd)
+        public static void EnableRoundedCorners(IntPtr hwnd, bool darkMode)
         {
             try
             {
                 int round = DWMWCP_ROUND;
                 DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
-                int dark = 1;
+                int dark = darkMode ? 1 : 0;
                 DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
                 int none = unchecked((int)0xFFFFFFFE);   // DWMWA_COLOR_NONE
                 DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref none, sizeof(int));
