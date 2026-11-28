@@ -887,20 +887,25 @@ namespace LiquidWU
                 else log("  " + n + " : 修改失败(受系统保护)", LogLevel.Warn);
             }
 
-            // 第 4 步: 盯着看 60 秒, 记录是谁在什么时候被改回去
+            // 第 4 步: 盯着看 60 秒, 记录是谁在什么时候被改回去。
+            // 每秒检查一次, 界面上的秒数每秒跳一下; 用 Stopwatch 对齐整秒,
+            // 避免每轮检查本身的耗时把进度越拖越慢。
             log("第 4 步: 持续盯 60 秒, 检查是否被系统改回", LogLevel.Info);
             int revertCount = 0;
-            for (int i = 1; i <= 20; i++)
+            Stopwatch watch = Stopwatch.StartNew();
+            for (int sec = 1; sec <= 60; sec++)
             {
-                Report(prog, 62 + i, "复核中 " + (i * 3) + "/60 秒");
-                System.Threading.Thread.Sleep(3000);
+                int wait = sec * 1000 - (int)watch.ElapsedMilliseconds;
+                if (wait > 0) System.Threading.Thread.Sleep(wait);
+                Report(prog, 62 + (int)(20.0 * sec / 60.0), "复核中 " + sec + "/60 秒");
                 List<string> bad = GetNonDisabled();
                 if (bad.Count == 0) continue;
                 revertCount++;
-                log("  第 " + (i * 3) + " 秒被改回: " + string.Join(", ", bad.ToArray()) +
+                log("  第 " + sec + " 秒被改回: " + string.Join(", ", bad.ToArray()) +
                     "  (第 " + revertCount + " 次)", LogLevel.Warn);
                 foreach (string n in SvcCore) SetSvcStart(n, "disabled");
             }
+            watch.Stop();
             if (revertCount == 0) log("  60 秒内没有被改回", LogLevel.Ok);
             else log("  !! 60 秒内共被改回 " + revertCount + " 次 —— 确认 Windows 在主动修复", LogLevel.Err);
 
