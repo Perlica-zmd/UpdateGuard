@@ -43,6 +43,7 @@ namespace LiquidWU
 
         public MainForm(string autoAction)
         {
+            Theme.Detect();
             Text = "更新守卫";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -129,7 +130,22 @@ namespace LiquidWU
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Native.EnableRoundedCorners(Handle);
+            Native.EnableRoundedCorners(Handle, Theme.Dark);
+        }
+
+        /// <summary>系统切换浅色/深色(或高对比度)时立即跟随, 不需要重启。</summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x001A || m.Msg == 0x0318)   // WM_SETTINGCHANGE / WM_THEMECHANGED
+            {
+                if (Theme.Detect())
+                {
+                    Native.EnableRoundedCorners(Handle, Theme.Dark);
+                    foreach (Control c in Controls) c.Invalidate();
+                    Invalidate();
+                }
+            }
         }
 
         // ------------------------------------------------------------ 布局
@@ -253,7 +269,7 @@ namespace LiquidWU
             if (hover)
             {
                 using (GraphicsPath p = Theme.Rounded(r, 4f))
-                using (SolidBrush b = new SolidBrush(isClose ? Theme.Danger : Color.FromArgb(240, 240, 240)))
+                using (SolidBrush b = new SolidBrush(isClose ? Theme.Danger : Theme.CaptionHover))
                     g.FillPath(b, p);
             }
             Color fore = (isClose && hover) ? Color.White : Theme.Text;
@@ -293,9 +309,9 @@ namespace LiquidWU
             Rectangle pill = new Rectangle(card.Right - pw - (int)(18 * S), (int)(y + 2 * S), pw, ph);
             using (GraphicsPath p = Theme.Rounded(pill, ph / 2f))
             {
-                using (SolidBrush b = new SolidBrush(allOff ? Color.FromArgb(232, 245, 233) : Color.FromArgb(255, 246, 229)))
+                using (SolidBrush b = new SolidBrush(allOff ? Theme.SuccessPillBg : Theme.WarningPillBg))
                     g.FillPath(b, p);
-                using (Pen pen = new Pen(allOff ? Color.FromArgb(190, 225, 195) : Color.FromArgb(240, 220, 180), 1f))
+                using (Pen pen = new Pen(allOff ? Theme.SuccessPillBorder : Theme.WarningPillBorder, 1f))
                     g.DrawPath(pen, p);
             }
             Theme.Dot(g, pill.X + 12 * S, pill.Y + ph / 2f, 3.5f * S, stateColor);
@@ -353,34 +369,55 @@ namespace LiquidWU
             g.DrawString("执行状态", fBody, new SolidBrush(Theme.Text), x, y);
             string state;
             Color stateColor;
-            if (busy) { state = "执行中"; stateColor = Theme.Accent; }
-            else if (hasError) { state = "有问题"; stateColor = Theme.Danger; }
+            if (busy) { state = "执行中"; stateColor = Theme.Link; }
+            else if (hasError) { state = "有问题"; stateColor = Theme.DangerText; }
             else if (progressValue >= 100) { state = "完成"; stateColor = Theme.Success; }
             else { state = "就绪"; stateColor = Theme.TextThird; }
             SizeF ss = g.MeasureString(state, fSmall);
             g.DrawString(state, fSmall, new SolidBrush(stateColor),
                 card.Right - ss.Width - 20 * S, y + 3 * S);
 
+            // 卡片内容区: 左右各留 20S, 所有元素都约束在这个范围内
+            int contentRight = card.Right - (int)(20 * S);
+            int contentW = contentRight - (int)x;
+
             // 阶段说明
-            g.DrawString(progressStage, fSub, new SolidBrush(Theme.TextSecond), x, y + 26 * S);
+            using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+            {
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                g.DrawString(progressStage, fSub, new SolidBrush(Theme.TextSecond),
+                    new RectangleF(x, y + 26 * S, Math.Max(1, contentW), 22 * S), sf);
+            }
 
-            // 进度条
-            int by = (int)(y + 52 * S);
-            int bh = (int)(10 * S);
-            Rectangle track = new Rectangle((int)x, by, card.Width - (int)(46 * S), bh);
-            using (GraphicsPath p = Theme.Rounded(track, bh / 2f))
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(236, 236, 236)))
-                g.FillPath(b, p);
-
+            // 进度条 + 右侧百分比: 先量出百分比文字宽度, 再决定轨道宽度,
+            // 这样文字始终停在卡片内边距线上, 不会越过卡片边界。
             double shown = progressShown;
             if (shown > 100) shown = 100;
             if (shown < 0) shown = 0;
+            string pct = ((int)(shown + 0.5)) + "%";
+            SizeF pctSize = g.MeasureString(pct, fSmall);
+            // 按 "100%" 预留固定宽度, 避免数字变化时进度条长度跳动
+            int pctW = (int)Math.Ceiling(g.MeasureString("100%", fSmall).Width);
+
+            int by = (int)(y + 52 * S);
+            int bh = (int)(10 * S);
+            int pctGap = (int)(10 * S);
+            int trackW = contentW - pctGap - pctW;
+            int minTrackW = (int)(60 * S);
+            if (trackW < minTrackW) trackW = minTrackW;
+
+            Rectangle track = new Rectangle((int)x, by, trackW, bh);
+            using (GraphicsPath p = Theme.Rounded(track, bh / 2f))
+            using (SolidBrush b = new SolidBrush(Theme.TrackBg))
+                g.FillPath(b, p);
+
             if (shown > 0.5)
             {
                 int fw = (int)(track.Width * shown / 100.0);
                 if (fw < bh) fw = bh;
+                if (fw > track.Width) fw = track.Width;
                 Rectangle fill = new Rectangle(track.X, track.Y, fw, bh);
-                Color cTop = hasError ? Color.FromArgb(255, 226, 104, 96) : Theme.AccentHover;
+                Color cTop = hasError ? Theme.DangerBarTop : Theme.AccentHover;
                 Color cBot = hasError ? Theme.Danger : Theme.Accent;
                 using (GraphicsPath p = Theme.Rounded(fill, bh / 2f))
                 {
@@ -394,8 +431,8 @@ namespace LiquidWU
                         g.FillPath(hb, hp);
                 }
             }
-            g.DrawString(((int)(shown + 0.5)) + "%", fSmall, new SolidBrush(Theme.TextSecond),
-                track.Right + 10 * S, by - 3 * S);
+            g.DrawString(pct, fSmall, new SolidBrush(Theme.TextSecond),
+                contentRight - pctSize.Width, by + (bh - pctSize.Height) / 2f);
 
             // 分隔线
             int dy = by + bh + (int)(14 * S);
@@ -412,20 +449,25 @@ namespace LiquidWU
                 int start = logs.Count - maxLines;
                 if (start < 0) start = 0;
                 float ly = areaTop;
-                for (int i = start; i < logs.Count; i++)
+                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
                 {
-                    string[] item = logs[i];
-                    int lv = int.Parse(item[1]);
-                    Color c = Theme.TextSecond;
-                    if (lv == 1) c = Theme.Success;
-                    else if (lv == 2) c = Theme.Warning;
-                    else if (lv == 3) c = Theme.Danger;
-                    string mark = "· ";
-                    if (lv == 1) mark = "✓ ";
-                    else if (lv == 2) mark = "! ";
-                    else if (lv == 3) mark = "✕ ";
-                    g.DrawString(mark + item[0], fMono, new SolidBrush(c), x, ly);
-                    ly += lineH;
+                    sf.Trimming = StringTrimming.EllipsisCharacter;
+                    for (int i = start; i < logs.Count; i++)
+                    {
+                        string[] item = logs[i];
+                        int lv = int.Parse(item[1]);
+                        Color c = Theme.TextSecond;
+                        if (lv == 1) c = Theme.Success;
+                        else if (lv == 2) c = Theme.Warning;
+                        else if (lv == 3) c = Theme.DangerText;
+                        string mark = "· ";
+                        if (lv == 1) mark = "✓ ";
+                        else if (lv == 2) mark = "! ";
+                        else if (lv == 3) mark = "✕ ";
+                        g.DrawString(mark + item[0], fMono, new SolidBrush(c),
+                            new RectangleF(x, ly, Math.Max(1, contentW), lineH), sf);
+                        ly += lineH;
+                    }
                 }
             }
             else
@@ -436,8 +478,14 @@ namespace LiquidWU
                 else hint = "";
                 if (hint != "")
                 {
-                    g.DrawString(hint, fSub,
-                        new SolidBrush(hasError ? Theme.Danger : Theme.TextSecond), x, areaTop + 2 * S);
+                    using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+                    {
+                        sf.Trimming = StringTrimming.EllipsisCharacter;
+                        g.DrawString(hint, fSub,
+                            new SolidBrush(hasError ? Theme.DangerText : Theme.TextSecond),
+                            new RectangleF(x, areaTop + 2 * S, Math.Max(1, contentW),
+                                           Math.Max(1, areaBottom - areaTop - 2 * S)), sf);
+                    }
                 }
             }
 
@@ -448,7 +496,7 @@ namespace LiquidWU
                                      card.Bottom - (int)(30 * S),
                                      (int)ls.Width + (int)(14 * S), (int)(20 * S));
             g.DrawString(link, fSmall,
-                new SolidBrush(hoverLink ? Theme.AccentHover : Theme.Accent),
+                new SolidBrush(hoverLink ? Theme.LinkHover : Theme.Link),
                 linkRect.X + 6 * S, linkRect.Y + 1 * S);
         }
 
