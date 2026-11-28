@@ -161,7 +161,7 @@ namespace LiquidWU
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
             Cursor = Cursors.Hand;
-            Font = new Font(Theme.Family(), 10f, FontStyle.Regular);
+            Font = new Font(Theme.Family(), 10.5f, FontStyle.Regular);
         }
 
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
